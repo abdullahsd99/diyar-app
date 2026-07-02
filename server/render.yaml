@@ -1,0 +1,25 @@
+# Render Blueprint for the Diyar backend only.
+# In the Render dashboard: New > Blueprint > point at this repo, root directory "server".
+# (The frontend deploys separately on Vercel/Netlify — see app/README.md.)
+services:
+  - type: web
+    name: diyar-api
+    runtime: node
+    region: frankfurt
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/catalog
+    envVars:
+      - key: ADMIN_USER
+        value: admin
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: NODE_VERSION
+        value: "22"
+    # SQLite lives on local disk — Render's free plan has no persistent
+    # disk, so data resets on every redeploy/restart. Add a paid persistent
+    # disk mounted at /data and set DIYAR_DB_PATH=/data/diyar.sqlite to fix.

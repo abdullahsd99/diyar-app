@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ديار · صندوق المحادثات الداخلي</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Tajawal', system-ui, sans-serif; background: #f5f1ea; color: #241d15; }
+  header { background: #241d15; color: #f7f1e8; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 16px; margin: 0; }
+  header span { font-size: 12px; color: #c8a882; }
+  .layout { display: flex; height: calc(100vh - 52px); }
+  .threads { width: 340px; border-left: 1px solid #e2d7c4; overflow-y: auto; background: #fffdf9; flex-shrink: 0; }
+  .thread { padding: 12px 16px; border-bottom: 1px solid #efe6d6; cursor: pointer; }
+  .thread:hover { background: #f7f1e8; }
+  .thread.active { background: #f4e7d7; }
+  .thread .top { display: flex; justify-content: space-between; font-size: 11px; color: #8c7f6d; margin-bottom: 4px; }
+  .thread .title { font-weight: 800; font-size: 14px; }
+  .thread .meta { font-size: 12px; color: #8c7f6d; margin-top: 3px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; background: #efe7da; color: #7a6c56; }
+  .badge.unassigned { background: #fbeae4; color: #9c4a2e; }
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .main-header { padding: 14px 20px; border-bottom: 1px solid #e2d7c4; background: #fffdf9; }
+  .main-header h2 { margin: 0 0 4px; font-size: 17px; }
+  .main-header .sub { font-size: 12.5px; color: #8c7f6d; }
+  .body-cols { flex: 1; display: flex; overflow: hidden; }
+  .chat-col { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 70%; padding: 9px 13px; border-radius: 14px; font-size: 13.5px; line-height: 1.6; }
+  .msg.customer { align-self: flex-start; background: #efe7da; }
+  .msg.supplier { align-self: flex-end; background: #b07a4a; color: #fff; }
+  .msg.system { align-self: center; background: #e9dfce; color: #6b6152; font-size: 12px; text-align: center; }
+  .msg.warn { align-self: center; background: #fbeae4; color: #9c4a2e; font-size: 12px; border: 1px solid #e8c3b3; }
+  .msg .label { font-size: 10.5px; opacity: 0.7; margin-bottom: 3px; }
+  .composer { border-top: 1px solid #e2d7c4; padding: 12px 20px; display: flex; gap: 8px; background: #fffdf9; }
+  .composer input { flex: 1; border: 1px solid #e2d7c4; border-radius: 10px; padding: 10px 12px; font-family: inherit; font-size: 13.5px; }
+  .composer button, .panel button { background: #241d15; color: #fff; border: none; border-radius: 10px; padding: 10px 16px; font-family: inherit; font-weight: 700; cursor: pointer; font-size: 13px; }
+  .side { width: 320px; border-right: 1px solid #e2d7c4; overflow-y: auto; padding: 16px; background: #faf6ef; flex-shrink: 0; }
+  .panel { border: 1px solid #e2d7c4; border-radius: 12px; padding: 14px; margin-bottom: 14px; background: #fffdf9; }
+  .panel h3 { margin: 0 0 10px; font-size: 13px; color: #5a4d3b; }
+  .panel label { display: block; font-size: 11.5px; color: #8c7f6d; margin: 8px 0 3px; }
+  .panel input, .panel select, .panel textarea { width: 100%; border: 1px solid #e2d7c4; border-radius: 8px; padding: 7px 9px; font-family: inherit; font-size: 13px; }
+  .panel textarea { min-height: 50px; resize: vertical; }
+  .row2 { display: flex; gap: 8px; }
+  .row2 > * { flex: 1; }
+  .kv { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid #f1e9db; }
+  .empty { padding: 40px; text-align: center; color: #a2937d; font-size: 13px; }
+  .commission { background: #fbeae4; border-radius: 10px; padding: 10px; font-size: 12px; color: #9c4a2e; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ديار · صندوق المحادثات الداخلي</h1>
+  <span id="whoami"></span>
+</header>
+<div class="layout">
+  <div class="threads" id="threads"></div>
+  <div class="main" id="main">
+    <div class="empty">اختر محادثة من القائمة</div>
+  </div>
+</div>
+<script>
+const state = { threads: [], activeId: null, detail: null };
+
+async function api(path, opts) {
+  const res = await fetch('/api/admin' + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts && opts.headers) },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || res.statusText);
+  }
+  return res.json();
+}
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  return iso.replace('T', ' ').slice(0, 16);
+}
+
+async function loadThreads() {
+  state.threads = await api('/threads');
+  renderThreads();
+}
+
+function renderThreads() {
+  const el = document.getElementById('threads');
+  el.innerHTML = state.threads.map((t) => `
+    <div class="thread ${t.id === state.activeId ? 'active' : ''}" data-id="${t.id}">
+      <div class="top"><span>${t.requestNo}</span><span>${fmtTime(t.lastMessageAt)}</span></div>
+      <div class="title">${t.customerName} · ${t.categoryName} / ${t.subcategoryName}</div>
+      <div class="meta">
+        <span class="badge ${t.supplierName ? '' : 'unassigned'}">${t.supplierName || 'بلا تعيين'}</span>
+        &nbsp;<span class="badge">${t.statusLabel}</span>
+      </div>
+      <div class="meta">${t.lastMessagePreview || 'لا توجد رسائل بعد'}</div>
+    </div>
+  `).join('');
+  [...el.querySelectorAll('.thread')].forEach((node) => {
+    node.addEventListener('click', () => openThread(node.dataset.id));
+  });
+}
+
+async function openThread(id) {
+  state.activeId = id;
+  renderThreads();
+  state.detail = await api('/threads/' + id);
+  renderMain();
+}
+
+function renderMain() {
+  const d = state.detail;
+  const el = document.getElementById('main');
+  if (!d) { el.innerHTML = '<div class="empty">اختر محادثة من القائمة</div>'; return; }
+  const r = d.request;
+
+  const messagesHtml = d.messages.map((m) => `
+    <div class="msg ${m.type === 'warn' ? 'warn' : m.sender_type}">
+      ${m.sender_type !== 'system' ? `<div class="label">${m.sender_label}</div>` : ''}
+      ${m.body || ''}
+    </div>
+  `).join('') || '<div class="empty">لا توجد رسائل بعد</div>';
+
+  el.innerHTML = `
+    <div class="main-header">
+      <h2>${r.requestNo} · ${d.customer ? d.customer.name : ''}</h2>
+      <div class="sub">${r.category ? r.category.name : ''} / ${r.subcategory ? r.subcategory.name : ''} · ${r.district || ''} · الحالة: ${r.statusLabel}</div>
+    </div>
+    <div class="body-cols">
+      <div class="chat-col">
+        <div class="messages" id="messages">${messagesHtml}</div>
+        <div class="composer">
+          <input id="replyText" placeholder="اكتب ردّاً باسم الورشة المعيّنة…" ${r.supplier ? '' : 'disabled'} />
+          <button id="sendReply" ${r.supplier ? '' : 'disabled'}>إرسال</button>
+        </div>
+      </div>
+      <div class="side">
+        <div class="panel">
+          <h3>تعيين الطلب</h3>
+          <div>الحالي: <b>${r.supplier ? r.supplier.name : 'بلا تعيين'}</b></div>
+          <label>اختر مورد/ورشة مطابقة للتخصّص</label>
+          <select id="supplierSelect"><option>...جارٍ التحميل</option></select>
+          <button id="assignBtn" style="margin-top:8px;width:100%">تعيين</button>
+        </div>
+
+        <div class="panel">
+          <h3>عرض السعر</h3>
+          ${r.quotation ? `
+            <div class="kv"><span>الإجمالي</span><span>${r.quotation.totalPrice} ر.س</span></div>
+            <div class="kv"><span>العربون</span><span>${r.quotation.depositAmount} ر.س</span></div>
+            <div class="kv"><span>المتبقي</span><span>${r.quotation.remainingAmount} ر.س</span></div>
+            <div class="kv"><span>الحالة</span><span>${r.quotation.status === 'approved' ? 'معتمد' : 'بانتظار العميل'}</span></div>
+            ${r.commission ? `<div class="commission">عمولة المنصّة (${r.commission.commissionRate}%): ${r.commission.commissionAmount} ر.س — صافي الورشة: ${r.commission.workshopPayout} ر.س</div>` : ''}
+          ` : `
+            <label>السعر الإجمالي (ر.س)</label><input id="qTotal" type="number" />
+            <div class="row2">
+              <div><label>العربون</label><input id="qDeposit" type="number" /></div>
+              <div><label>المتبقي</label><input id="qRemaining" type="number" /></div>
+            </div>
+            <div class="row2">
+              <div><label>مدة التنفيذ (أيام)</label><input id="qDuration" type="number" value="14" /></div>
+              <div><label>الضمان (أشهر)</label><input id="qWarranty" type="number" value="12" /></div>
+            </div>
+            <label>نطاق العمل</label><textarea id="qScope"></textarea>
+            <label>ملاحظات الورشة</label><textarea id="qNotes"></textarea>
+            <button id="sendQuoteBtn" style="margin-top:8px;width:100%" ${r.supplier ? '' : 'disabled'}>إرسال عرض السعر</button>
+          `}
+        </div>
+
+        <div class="panel">
+          <h3>حالة التنفيذ</h3>
+          <div class="kv"><span>الحالة</span><span>${r.statusLabel}</span></div>
+          <button id="readyBtn" style="margin-top:8px;width:100%" ${r.status === 'in_progress' ? '' : 'disabled'}>تحديد: جاهز للتسليم</button>
+        </div>
+
+        ${d.blockedAttempts.length ? `
+          <div class="panel">
+            <h3>محاولات حظر (تواصل خارجي)</h3>
+            ${d.blockedAttempts.map((b) => `<div class="kv"><span>${b.sender_type}</span><span>${fmtTime(b.created_at)}</span></div>`).join('')}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+
+  document.getElementById('sendReply')?.addEventListener('click', sendReply);
+  document.getElementById('replyText')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendReply(); });
+  document.getElementById('assignBtn')?.addEventListener('click', assignSupplier);
+  document.getElementById('sendQuoteBtn')?.addEventListener('click', sendQuotation);
+  document.getElementById('readyBtn')?.addEventListener('click', markReady);
+
+  loadSuppliersForSelect();
+}
+
+async function loadSuppliersForSelect() {
+  const r = state.detail.request;
+  const suppliers = await api('/suppliers?categoryId=' + encodeURIComponent(r.categoryId));
+  const sel = document.getElementById('supplierSelect');
+  if (!sel) return;
+  if (!suppliers.length) {
+    sel.innerHTML = '<option value="">لا يوجد مورد مطابق لهذا التخصّص</option>';
+    return;
+  }
+  const availabilityAr = { available: 'متاح', busy: 'مشغول', offline: 'غير متصل' };
+  sel.innerHTML = suppliers
+    .map((s) => `<option value="${s.id}" ${s.id === r.supplier?.id ? 'selected' : ''}>${s.name} · ★${s.rating} · ${availabilityAr[s.availabilityStatus] || s.availabilityStatus}</option>`)
+    .join('');
+}
+
+async function assignSupplier() {
+  const supplierId = document.getElementById('supplierSelect').value;
+  try {
+    await api('/threads/' + state.activeId + '/assign', { method: 'POST', body: JSON.stringify({ supplierId }) });
+    await refreshActive();
+  } catch (e) { alert(e.message); }
+}
+
+async function sendReply() {
+  const input = document.getElementById('replyText');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  try {
+    await api('/threads/' + state.activeId + '/messages', { method: 'POST', body: JSON.stringify({ text }) });
+    await refreshActive();
+  } catch (e) { alert(e.message); }
+}
+
+async function sendQuotation() {
+  const val = (id) => document.getElementById(id).value;
+  try {
+    await api('/threads/' + state.activeId + '/quotation', {
+      method: 'POST',
+      body: JSON.stringify({
+        totalPrice: Number(val('qTotal')),
+        depositAmount: Number(val('qDeposit')),
+        remainingAmount: Number(val('qRemaining')),
+        executionDurationDays: Number(val('qDuration')),
+        warrantyMonths: Number(val('qWarranty')),
+        scopeOfWork: val('qScope'),
+        workshopNotes: val('qNotes'),
+      }),
+    });
+    await refreshActive();
+  } catch (e) { alert(e.message); }
+}
+
+async function markReady() {
+  try {
+    await api('/threads/' + state.activeId + '/ready', { method: 'POST' });
+    await refreshActive();
+  } catch (e) { alert(e.message); }
+}
+
+async function refreshActive() {
+  await loadThreads();
+  state.detail = await api('/threads/' + state.activeId);
+  renderMain();
+}
+
+loadThreads();
+setInterval(loadThreads, 8000);
+</script>
+</body>
+</html>
