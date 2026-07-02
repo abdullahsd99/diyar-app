@@ -1,10 +1,7 @@
 import type { CategoryDTO, MeDTO, MessageDTO, RequestDTO } from './types';
 
-// In dev, Vite proxies relative /api to the backend (see vite.config.ts).
-// In production the frontend and backend are deployed separately, so
-// VITE_API_URL must point at the deployed backend's absolute origin
-// (e.g. https://diyar-api.onrender.com) — set at build time.
-const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const DEFAULT_API_BASE = 'https://diyar-server.onrender.com';
+const API_BASE = (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/$/, '');
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}/api${path}`, {
