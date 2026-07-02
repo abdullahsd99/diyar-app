@@ -2,11 +2,32 @@ import type { CategoryDTO, MeDTO, MessageDTO, RequestDTO } from './types';
 
 const DEFAULT_API_BASE = 'https://diyar-server.onrender.com';
 const API_BASE = (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/$/, '');
+const CUSTOMER_ID_KEY = 'diyar:customerId';
+
+function createClientCustomerId() {
+  const randomId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `cus_${randomId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)}`;
+}
+
+function getClientCustomerId() {
+  if (typeof window === 'undefined') return 'cus_server_render';
+  const existing = window.localStorage.getItem(CUSTOMER_ID_KEY);
+  if (existing) return existing;
+  const created = createClientCustomerId();
+  window.localStorage.setItem(CUSTOMER_ID_KEY, created);
+  return created;
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}/api${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Diyar-Customer-Id': getClientCustomerId(),
+      ...(init?.headers || {}),
+    },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
